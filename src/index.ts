@@ -19,6 +19,7 @@ export * from "./dynamics/Fixture";
 export * from "./dynamics/Body";
 export * from "./dynamics/Contact";
 export * from "./dynamics/Joint";
+export * from "./dynamics/LoadLimit";
 export * from "./dynamics/World";
 export * from "./dynamics/Solver";
 

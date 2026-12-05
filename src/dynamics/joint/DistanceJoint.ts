@@ -183,6 +183,7 @@ export class DistanceJoint extends Joint {
       localAnchorA: this.m_localAnchorA,
       localAnchorB: this.m_localAnchorB,
       length: this.m_length,
+      ...(Number.isFinite(this.m_loadLimit) ? { loadLimit: this.m_loadLimit } : {}),
     };
   }
 

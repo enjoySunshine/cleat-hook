@@ -11,6 +11,7 @@ import type { Vec2, Vec2Value } from "../common/Vec2";
 import type { Body } from "./Body";
 import { TimeStep } from "./Solver";
 import { Style } from "../util/Testbed";
+import { normalizeLoadLimit, readLoadLimitDef } from "./LoadLimit";
 
 /** @internal */ const _ASSERT = typeof ASSERT === "undefined" ? false : ASSERT;
 
@@ -52,6 +53,20 @@ export interface JointOpt {
    * should collide.
    */
   collideConnected?: boolean;
+
+  /**
+   * Load limit (限重) in Newtons: the maximum reaction force (tension /
+   * load) this joint may carry. After a step whose reaction force is
+   * strictly greater than the limit, the joint is marked broken and removed
+   * from the world; the next step is no longer constrained by it.
+   *
+   * Defaults to `Infinity`, i.e. the joint never breaks. The same rating may
+   * instead be carried by either attached body (for example a weight-limit
+   * sign mounted on a static hook); the smallest configured rating governs.
+   * Aliases accepted from scene data include `weightLimit`, `maxLoad`,
+   * `tensionLimit` and `breakForce`.
+   */
+  loadLimit?: number;
 
   /** Styling for dev-tools. */
   style?: Style;
@@ -97,6 +112,15 @@ export abstract class Joint {
   /** @internal */ m_islandFlag: boolean = false;
   /** @internal */ m_userData: unknown;
 
+  /** @internal Load limit in Newtons; Infinity means the joint never breaks. */
+  m_loadLimit: number = Number.POSITIVE_INFINITY;
+
+  /** @internal Set when the load limit was exceeded and the joint is released. */
+  m_broken: boolean = false;
+
+  /** @internal Set once the joint has been removed from the world list. */
+  m_destroyed: boolean = false;
+
   /** Styling for dev-tools. */
   style: Style = {};
 
@@ -118,6 +142,8 @@ export abstract class Joint {
 
     this.m_collideConnected = !!def.collideConnected;
     this.m_userData = def.userData;
+
+    this.m_loadLimit = readLoadLimitDef(def);
 
     if (typeof def.style === "object" && def.style !== null) {
       this.style = def.style;
@@ -165,6 +191,89 @@ export abstract class Joint {
 
   setUserData(data: unknown): void {
     this.m_userData = data;
+  }
+
+  /**
+   * Get the load limit (限重) in Newtons. `Infinity` means no limit is
+   * configured and the joint never breaks on overload.
+   */
+  getLoadLimit(): number {
+    return this.m_loadLimit;
+  }
+
+  /**
+   * Set the load limit (限重) in Newtons. Pass `Infinity` (or a negative /
+   * non-finite value) to disable overload release.
+   */
+  setLoadLimit(limit: number): void {
+    this.m_loadLimit = normalizeLoadLimit(limit);
+  }
+
+  /**
+   * Property-style access to {@link Joint.getLoadLimit} /
+   * {@link Joint.setLoadLimit}.
+   */
+  get loadLimit(): number {
+    return this.m_loadLimit;
+  }
+
+  set loadLimit(value: number) {
+    this.setLoadLimit(value);
+  }
+
+  /** Alias for {@link Joint.loadLimit} (weight-limit wording). */
+  get weightLimit(): number {
+    return this.m_loadLimit;
+  }
+
+  set weightLimit(value: number) {
+    this.setLoadLimit(value);
+  }
+
+  /** Alias for {@link Joint.loadLimit}. */
+  get maxLoad(): number {
+    return this.m_loadLimit;
+  }
+
+  set maxLoad(value: number) {
+    this.setLoadLimit(value);
+  }
+
+  /** Alias for {@link Joint.loadLimit}. */
+  get tensionLimit(): number {
+    return this.m_loadLimit;
+  }
+
+  set tensionLimit(value: number) {
+    this.setLoadLimit(value);
+  }
+
+  /** Alias for {@link Joint.loadLimit}. */
+  get breakForce(): number {
+    return this.m_loadLimit;
+  }
+
+  set breakForce(value: number) {
+    this.setLoadLimit(value);
+  }
+
+  /**
+   * Whether this joint was released because the reaction force exceeded its
+   * effective load limit. The joint is removed from the world at the end of
+   * the step in which the overload was detected.
+   */
+  isBroken(): boolean {
+    return this.m_broken;
+  }
+
+  /** @internal Mark the joint as released by the load-limit check. */
+  _markBroken(): void {
+    this.m_broken = true;
+  }
+
+  /** @internal Whether the joint has already been removed from the world. */
+  isDestroyed(): boolean {
+    return this.m_destroyed;
   }
 
   /**

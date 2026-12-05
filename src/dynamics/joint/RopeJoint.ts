@@ -149,6 +149,7 @@ export class RopeJoint extends Joint {
       localAnchorA: this.m_localAnchorA,
       localAnchorB: this.m_localAnchorB,
       maxLength: this.m_maxLength,
+      ...(Number.isFinite(this.m_loadLimit) ? { loadLimit: this.m_loadLimit } : {}),
     };
   }
 

@@ -17,6 +17,7 @@ import { Contact } from "./Contact";
 import { AABBValue, RayCastInput, RayCastOutput } from "../collision/AABB";
 import { Fixture, FixtureProxy } from "./Fixture";
 import { Manifold } from "../collision/Manifold";
+import { getEffectiveLoadLimit } from "./LoadLimit";
 
 /** @internal */ const _ASSERT = typeof ASSERT === "undefined" ? false : ASSERT;
 /** @internal */ const _CONSTRUCTOR_FACTORY = typeof CONSTRUCTOR_FACTORY === "undefined" ? false : CONSTRUCTOR_FACTORY;
@@ -720,6 +721,11 @@ export class World {
       return;
     }
 
+    if (joint.m_destroyed) {
+      return;
+    }
+    joint.m_destroyed = true;
+
     // Remove from the doubly linked list.
     if (joint.m_prev) {
       joint.m_prev.m_next = joint.m_next;
@@ -859,6 +865,12 @@ export class World {
       this.m_solver.solveWorldTOI(this.s_step);
     }
 
+    // Enforce joint load limits (限重). This runs after the step's solver has
+    // produced the reaction impulses: a rope over its rating during this step
+    // still constrains this step, and its removal is scheduled for after the
+    // step is unlocked, so the next step is unconstrained.
+    this._checkJointLoadLimits(this.s_step);
+
     if (this.m_clearForces) {
       this.clearForces();
     }
@@ -881,6 +893,55 @@ export class World {
       callback(this);
     } else {
       this.m_step_callback.push(callback);
+    }
+  }
+
+  /**
+   * @internal
+   * Check the reaction force of every joint against its effective load limit
+   * (the joint's own rating or the rating carried by an attached body, such as
+   * a weight-limit sign on a static hook). Joints whose tension strictly
+   * exceeds the limit during the just-finished step are marked broken and
+   * scheduled for destruction once the step is unlocked.
+   */
+  _checkJointLoadLimits(step: TimeStep): void {
+    const overloaded: Joint[] = [];
+
+    for (let joint = this.m_jointList; joint; joint = joint.getNext()) {
+      if (joint.m_destroyed || joint.m_broken) {
+        continue;
+      }
+
+      const limit = getEffectiveLoadLimit(joint);
+      if (!Number.isFinite(limit)) {
+        continue;
+      }
+
+      let forceMagnitude = 0;
+      try {
+        // Reaction force for the completed step, in Newtons, using the same
+        // inverse time step the solver used.
+        const reaction = joint.getReactionForce(step.inv_dt);
+        forceMagnitude = reaction.length();
+      } catch {
+        // A joint that was not solved this step (e.g. in a sleeping island)
+        // has no reaction vector yet; leave it untouched.
+        continue;
+      }
+
+      if (forceMagnitude > limit) {
+        joint._markBroken();
+        overloaded.push(joint);
+        this.publish("break-joint", joint);
+      }
+    }
+
+    for (const joint of overloaded) {
+      this.queueUpdate((world) => {
+        if (!joint.m_destroyed) {
+          world.destroyJoint(joint);
+        }
+      });
     }
   }
 
@@ -1089,6 +1150,12 @@ export class World {
   on(name: "remove-body", listener: (body: Body) => void): World;
   /** Listener is called when a joint is removed implicitly or explicitly. */
   on(name: "remove-joint", listener: (joint: Joint) => void): World;
+  /**
+   * Called after a step in which a joint's reaction force exceeded its
+   * effective load limit (限重). The joint is marked broken and removed from
+   * the world immediately after the step; the `remove-joint` event follows.
+   */
+  on(name: "break-joint", listener: (joint: Joint) => void): World;
   /** Listener is called when a fixture is removed implicitly or explicitly. */
   on(name: "remove-fixture", listener: (fixture: Fixture) => void): World;
   /** Listener is called when a body is added. */
@@ -1121,6 +1188,7 @@ export class World {
   off(name: "post-solve", listener: (contact: Contact, impulse: ContactImpulse) => void): World;
   off(name: "remove-body", listener: (body: Body) => void): World;
   off(name: "remove-joint", listener: (joint: Joint) => void): World;
+  off(name: "break-joint", listener: (joint: Joint) => void): World;
   off(name: "remove-fixture", listener: (fixture: Fixture) => void): World;
   off(name: "add-body", listener: (body: Body) => void): World;
   off(name: "add-joint", listener: (joint: Joint) => void): World;

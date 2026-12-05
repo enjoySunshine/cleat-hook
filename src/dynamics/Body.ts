@@ -21,6 +21,7 @@ import { JointEdge } from "./Joint";
 import { World } from "./World";
 import { ContactEdge } from "./Contact";
 import { Style } from "../util/Testbed";
+import { normalizeLoadLimit, readLoadLimitDef } from "./LoadLimit";
 
 /** @internal */ const _ASSERT = typeof ASSERT === "undefined" ? false : ASSERT;
 
@@ -116,6 +117,16 @@ export interface BodyDef {
   active?: boolean;
   userData?: any;
 
+  /**
+   * Load limit (限重) in Newtons carried by this body — for example the
+   * rating printed on a weight-limit sign mounted on a static hook. A joint
+   * attached to this body is released when its reaction force exceeds the
+   * smallest finite load limit configured on the joint or either attached
+   * body. Defaults to `Infinity` (no limit). Scene data may also use the
+   * aliases `weightLimit`, `maxLoad`, `tensionLimit` or `breakForce`.
+   */
+  loadLimit?: number;
+
   /** Styling for dev-tools. */
   style?: Style;
 }
@@ -176,6 +187,8 @@ export class Body {
   /** @internal */ m_islandFlag: boolean;
   /** @internal */ m_toiFlag: boolean;
   /** @internal */ m_userData: unknown;
+  /** @internal Load limit (限重) in Newtons carried by this body; Infinity = none. */
+  m_loadLimit: number = Number.POSITIVE_INFINITY;
   /** @internal */ m_type: BodyType;
   /** @internal */ m_mass: number;
   /** @internal */ m_invMass: number;
@@ -233,6 +246,7 @@ export class Body {
     this.m_toiFlag = false;
 
     this.m_userData = def.userData;
+    this.m_loadLimit = readLoadLimitDef(def);
     this.m_type = def.type;
 
     if (this.m_type == DYNAMIC) {
@@ -301,6 +315,9 @@ export class Body {
       linearVelocity: this.m_linearVelocity,
       angularVelocity: this.m_angularVelocity,
       fixtures,
+      // Only serialize a configured rating so scenes without a load limit
+      // keep their exact previous shape.
+      ...(Number.isFinite(this.m_loadLimit) ? { loadLimit: this.m_loadLimit } : {}),
     };
   }
 
@@ -335,6 +352,51 @@ export class Body {
 
   getUserData(): unknown {
     return this.m_userData;
+  }
+
+  /**
+   * Get the load limit (限重) carried by this body in Newtons.
+   * `Infinity` means no rating is attached to the body.
+   */
+  getLoadLimit(): number {
+    return this.m_loadLimit;
+  }
+
+  /**
+   * Set the load limit (限重) carried by this body. Use `Infinity` to remove
+   * the rating. A joint attached to this body is released when its reaction
+   * force exceeds the smallest configured rating on the joint or its
+   * attached bodies.
+   */
+  setLoadLimit(limit: number): void {
+    this.m_loadLimit = normalizeLoadLimit(limit);
+  }
+
+  /** Property-style access to {@link Body.getLoadLimit}. */
+  get loadLimit(): number {
+    return this.m_loadLimit;
+  }
+
+  set loadLimit(value: number) {
+    this.setLoadLimit(value);
+  }
+
+  /** Alias for {@link Body.loadLimit} (weight-limit wording). */
+  get weightLimit(): number {
+    return this.m_loadLimit;
+  }
+
+  set weightLimit(value: number) {
+    this.setLoadLimit(value);
+  }
+
+  /** Alias for {@link Body.loadLimit}. */
+  get maxLoad(): number {
+    return this.m_loadLimit;
+  }
+
+  set maxLoad(value: number) {
+    this.setLoadLimit(value);
   }
 
   getFixtureList(): Fixture | null {

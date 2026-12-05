@@ -130,7 +130,7 @@ math.isPowerOfTwo = isPowerOfTwo;
 math.mod = mod;
 math.clamp = clamp;
 math.random = random;
-var math_abs$9 = Math.abs;
+var math_abs$a = Math.abs;
 var math_sqrt$5 = Math.sqrt;
 var math_max$8 = Math.max;
 var math_min$8 = Math.min;
@@ -414,7 +414,7 @@ var Vec2 = (
       return Vec22.neo(-v3.x, -v3.y);
     };
     Vec22.abs = function(v3) {
-      return Vec22.neo(math_abs$9(v3.x), math_abs$9(v3.y));
+      return Vec22.neo(math_abs$a(v3.x), math_abs$a(v3.y));
     };
     Vec22.mid = function(v3, w) {
       return Vec22.neo((v3.x + w.x) * 0.5, (v3.y + w.y) * 0.5);
@@ -954,7 +954,7 @@ var Pool = (
     return Pool2;
   })()
 );
-var math_abs$8 = Math.abs;
+var math_abs$9 = Math.abs;
 var math_max$6 = Math.max;
 var TreeNode = (
   /** @class */
@@ -1333,7 +1333,7 @@ var DynamicTree = (
         if (node.height <= 1) {
           continue;
         }
-        var balance = math_abs$8(node.child2.height - node.child1.height);
+        var balance = math_abs$9(node.child2.height - node.child1.height);
         maxBalance = math_max$6(maxBalance, balance);
       }
       this.iteratorPool.release(it);
@@ -1447,7 +1447,7 @@ var DynamicTree = (
         }
         var c2 = node.aabb.getCenter();
         var h = node.aabb.getExtents();
-        var separation = math_abs$8(Vec2.dot(v3, Vec2.sub(p1, c2))) - Vec2.dot(abs_v, h);
+        var separation = math_abs$9(Vec2.dot(v3, Vec2.sub(p1, c2))) - Vec2.dot(abs_v, h);
         if (separation > 0) {
           continue;
         }
@@ -2419,6 +2419,98 @@ var Fixture = (
     return Fixture2;
   })()
 );
+var LOAD_LIMIT_KEYS = [
+  "loadLimit",
+  "weightLimit",
+  "loadLimitValue",
+  "maxLoad",
+  "loadMax",
+  "maxWeight",
+  "weightMax",
+  "weightCapacity",
+  "capacity",
+  "limitLoad",
+  "loadRating",
+  "rating",
+  "tensionLimit",
+  "forceLimit",
+  "forceThreshold",
+  "maxTension",
+  "overloadLimit",
+  "breakingForce",
+  "breakForce",
+  "breakingLoad",
+  "safeLoad",
+  "strength",
+  "limit"
+];
+function normalizeLoadLimit(value) {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return value;
+  }
+  return Number.POSITIVE_INFINITY;
+}
+function readLoadLimitDef(def) {
+  if (!def || typeof def !== "object") {
+    return Number.POSITIVE_INFINITY;
+  }
+  var data = def;
+  for (var _i = 0, LOAD_LIMIT_KEYS_1 = LOAD_LIMIT_KEYS; _i < LOAD_LIMIT_KEYS_1.length; _i++) {
+    var key = LOAD_LIMIT_KEYS_1[_i];
+    if (typeof data[key] === "number") {
+      return normalizeLoadLimit(data[key]);
+    }
+  }
+  var bags = [data.userData, data.appData];
+  for (var _a2 = 0, bags_1 = bags; _a2 < bags_1.length; _a2++) {
+    var bag = bags_1[_a2];
+    if (bag && typeof bag === "object") {
+      for (var _b = 0, LOAD_LIMIT_KEYS_2 = LOAD_LIMIT_KEYS; _b < LOAD_LIMIT_KEYS_2.length; _b++) {
+        var key = LOAD_LIMIT_KEYS_2[_b];
+        if (typeof bag[key] === "number") {
+          return normalizeLoadLimit(bag[key]);
+        }
+      }
+    }
+  }
+  return Number.POSITIVE_INFINITY;
+}
+function getEffectiveLoadLimit(joint) {
+  var limit = joint.getLoadLimit();
+  var bodies = [joint.getBodyA(), joint.getBodyB()];
+  for (var _i = 0, bodies_1 = bodies; _i < bodies_1.length; _i++) {
+    var body = bodies_1[_i];
+    if (!body) {
+      continue;
+    }
+    var bodyLimit = body.getLoadLimit();
+    if (Number.isFinite(bodyLimit) && bodyLimit < limit) {
+      limit = bodyLimit;
+    }
+    var userData = body.getUserData();
+    if (userData && typeof userData === "object") {
+      var fromUserData = readLoadLimitDef(userData);
+      if (Number.isFinite(fromUserData) && fromUserData < limit) {
+        limit = fromUserData;
+      }
+    }
+    var appData = body.appData;
+    if (appData) {
+      var fromAppData = readLoadLimitDef(appData);
+      if (Number.isFinite(fromAppData) && fromAppData < limit) {
+        limit = fromAppData;
+      }
+    }
+  }
+  var jointUserData = joint.getUserData();
+  if (jointUserData && typeof jointUserData === "object") {
+    var fromUserData = readLoadLimitDef(jointUserData);
+    if (Number.isFinite(fromUserData) && fromUserData < limit) {
+      limit = fromUserData;
+    }
+  }
+  return limit;
+}
 var STATIC = "static";
 var KINEMATIC = "kinematic";
 var DYNAMIC = "dynamic";
@@ -2447,6 +2539,7 @@ var Body = (
   /** @class */
   (function() {
     function Body2(world, def) {
+      this.m_loadLimit = Number.POSITIVE_INFINITY;
       this.style = {};
       this.appData = {};
       def = options(def, BodyDefDefault);
@@ -2459,6 +2552,7 @@ var Body = (
       this.m_islandFlag = false;
       this.m_toiFlag = false;
       this.m_userData = def.userData;
+      this.m_loadLimit = readLoadLimitDef(def);
       this.m_type = def.type;
       if (this.m_type == DYNAMIC) {
         this.m_mass = 1;
@@ -2499,16 +2593,7 @@ var Body = (
       for (var f = this.m_fixtureList; f; f = f.m_next) {
         fixtures.push(f);
       }
-      return {
-        type: this.m_type,
-        bullet: this.m_bulletFlag,
-        fixedRotation: this.m_fixedRotationFlag,
-        position: this.m_xf.p,
-        angle: this.m_xf.q.getAngle(),
-        linearVelocity: this.m_linearVelocity,
-        angularVelocity: this.m_angularVelocity,
-        fixtures
-      };
+      return __assign({ type: this.m_type, bullet: this.m_bulletFlag, fixedRotation: this.m_fixedRotationFlag, position: this.m_xf.p, angle: this.m_xf.q.getAngle(), linearVelocity: this.m_linearVelocity, angularVelocity: this.m_angularVelocity, fixtures }, Number.isFinite(this.m_loadLimit) ? { loadLimit: this.m_loadLimit } : {});
     };
     Body2._deserialize = function(data, world, restore) {
       var body = new Body2(world, data);
@@ -2535,6 +2620,45 @@ var Body = (
     Body2.prototype.getUserData = function() {
       return this.m_userData;
     };
+    Body2.prototype.getLoadLimit = function() {
+      return this.m_loadLimit;
+    };
+    Body2.prototype.setLoadLimit = function(limit) {
+      this.m_loadLimit = normalizeLoadLimit(limit);
+    };
+    Object.defineProperty(Body2.prototype, "loadLimit", {
+      /** Property-style access to {@link Body.getLoadLimit}. */
+      get: function() {
+        return this.m_loadLimit;
+      },
+      set: function(value) {
+        this.setLoadLimit(value);
+      },
+      enumerable: false,
+      configurable: true
+    });
+    Object.defineProperty(Body2.prototype, "weightLimit", {
+      /** Alias for {@link Body.loadLimit} (weight-limit wording). */
+      get: function() {
+        return this.m_loadLimit;
+      },
+      set: function(value) {
+        this.setLoadLimit(value);
+      },
+      enumerable: false,
+      configurable: true
+    });
+    Object.defineProperty(Body2.prototype, "maxLoad", {
+      /** Alias for {@link Body.loadLimit}. */
+      get: function() {
+        return this.m_loadLimit;
+      },
+      set: function(value) {
+        this.setLoadLimit(value);
+      },
+      enumerable: false,
+      configurable: true
+    });
     Body2.prototype.getFixtureList = function() {
       return this.m_fixtureList;
     };
@@ -3040,6 +3164,9 @@ var Joint = (
       this.m_edgeA = new JointEdge();
       this.m_edgeB = new JointEdge();
       this.m_islandFlag = false;
+      this.m_loadLimit = Number.POSITIVE_INFINITY;
+      this.m_broken = false;
+      this.m_destroyed = false;
       this.style = {};
       this.appData = {};
       bodyA = "bodyA" in def ? def.bodyA : bodyA;
@@ -3048,6 +3175,7 @@ var Joint = (
       this.m_bodyB = bodyB;
       this.m_collideConnected = !!def.collideConnected;
       this.m_userData = def.userData;
+      this.m_loadLimit = readLoadLimitDef(def);
       if (typeof def.style === "object" && def.style !== null) {
         this.style = def.style;
       }
@@ -3072,6 +3200,79 @@ var Joint = (
     };
     Joint2.prototype.setUserData = function(data) {
       this.m_userData = data;
+    };
+    Joint2.prototype.getLoadLimit = function() {
+      return this.m_loadLimit;
+    };
+    Joint2.prototype.setLoadLimit = function(limit) {
+      this.m_loadLimit = normalizeLoadLimit(limit);
+    };
+    Object.defineProperty(Joint2.prototype, "loadLimit", {
+      /**
+       * Property-style access to {@link Joint.getLoadLimit} /
+       * {@link Joint.setLoadLimit}.
+       */
+      get: function() {
+        return this.m_loadLimit;
+      },
+      set: function(value) {
+        this.setLoadLimit(value);
+      },
+      enumerable: false,
+      configurable: true
+    });
+    Object.defineProperty(Joint2.prototype, "weightLimit", {
+      /** Alias for {@link Joint.loadLimit} (weight-limit wording). */
+      get: function() {
+        return this.m_loadLimit;
+      },
+      set: function(value) {
+        this.setLoadLimit(value);
+      },
+      enumerable: false,
+      configurable: true
+    });
+    Object.defineProperty(Joint2.prototype, "maxLoad", {
+      /** Alias for {@link Joint.loadLimit}. */
+      get: function() {
+        return this.m_loadLimit;
+      },
+      set: function(value) {
+        this.setLoadLimit(value);
+      },
+      enumerable: false,
+      configurable: true
+    });
+    Object.defineProperty(Joint2.prototype, "tensionLimit", {
+      /** Alias for {@link Joint.loadLimit}. */
+      get: function() {
+        return this.m_loadLimit;
+      },
+      set: function(value) {
+        this.setLoadLimit(value);
+      },
+      enumerable: false,
+      configurable: true
+    });
+    Object.defineProperty(Joint2.prototype, "breakForce", {
+      /** Alias for {@link Joint.loadLimit}. */
+      get: function() {
+        return this.m_loadLimit;
+      },
+      set: function(value) {
+        this.setLoadLimit(value);
+      },
+      enumerable: false,
+      configurable: true
+    });
+    Joint2.prototype.isBroken = function() {
+      return this.m_broken;
+    };
+    Joint2.prototype._markBroken = function() {
+      this.m_broken = true;
+    };
+    Joint2.prototype.isDestroyed = function() {
+      return this.m_destroyed;
     };
     Joint2.prototype.getCollideConnected = function() {
       return this.m_collideConnected;
@@ -3246,7 +3447,7 @@ var Distance = function(output2, cache2, input2) {
       plusScaleVec2(output2.pointA, rA2, normal$4);
       minusScaleVec2(output2.pointB, rB2, normal$4);
     } else {
-      var p = subVec2(temp$5, output2.pointA, output2.pointB);
+      var p = combine2Vec2(temp$5, 0.5, output2.pointA, 0.5, output2.pointB);
       copyVec2(output2.pointA, p);
       copyVec2(output2.pointB, p);
       output2.distance = 0;
@@ -3750,7 +3951,7 @@ var ShapeCast = function(output2, input2) {
   output2.iterations = iter;
   return true;
 };
-var math_abs$7 = Math.abs;
+var math_abs$8 = Math.abs;
 var math_max$3 = Math.max;
 var TOIInput = (
   /** @class */
@@ -3898,7 +4099,7 @@ var TimeOfImpact = function(output2, input2) {
         ++rootIterCount;
         ++stats.toiRootIters;
         var s3 = separationFunction.evaluate(t);
-        if (math_abs$7(s3 - target) < tolerance) {
+        if (math_abs$8(s3 - target) < tolerance) {
           t2 = t;
           break;
         }
@@ -4085,7 +4286,7 @@ var SeparationFunction = (
 var separationFunction = new SeparationFunction();
 TimeOfImpact.Input = TOIInput;
 TimeOfImpact.Output = TOIOutput;
-var math_abs$6 = Math.abs;
+var math_abs$7 = Math.abs;
 var math_sqrt$3 = Math.sqrt;
 var math_min$5 = Math.min;
 var TimeStep = (
@@ -4338,7 +4539,7 @@ var Solver = (
         }
         var rotation2 = h * w;
         if (rotation2 * rotation2 > SettingsInternal.maxRotationSquared) {
-          var ratio = SettingsInternal.maxRotation / math_abs$6(rotation2);
+          var ratio = SettingsInternal.maxRotation / math_abs$7(rotation2);
           w *= ratio;
         }
         plusScaleVec2(c, h, v);
@@ -4629,7 +4830,7 @@ var Solver = (
         }
         var rotation2 = h * w;
         if (rotation2 * rotation2 > SettingsInternal.maxRotationSquared) {
-          var ratio = SettingsInternal.maxRotation / math_abs$6(rotation2);
+          var ratio = SettingsInternal.maxRotation / math_abs$7(rotation2);
           w *= ratio;
         }
         plusScaleVec2(c, h, v);
@@ -6258,6 +6459,10 @@ var World = (
       if (this.isLocked()) {
         return;
       }
+      if (joint.m_destroyed) {
+        return;
+      }
+      joint.m_destroyed = true;
       if (joint.m_prev) {
         joint.m_prev.m_next = joint.m_next;
       }
@@ -6339,6 +6544,7 @@ var World = (
       if (this.m_continuousPhysics && timeStep > 0) {
         this.m_solver.solveWorldTOI(this.s_step);
       }
+      this._checkJointLoadLimits(this.s_step);
       if (this.m_clearForces) {
         this.clearForces();
       }
@@ -6354,6 +6560,42 @@ var World = (
         callback(this);
       } else {
         this.m_step_callback.push(callback);
+      }
+    };
+    World2.prototype._checkJointLoadLimits = function(step) {
+      var overloaded = [];
+      for (var joint = this.m_jointList; joint; joint = joint.getNext()) {
+        if (joint.m_destroyed || joint.m_broken) {
+          continue;
+        }
+        var limit = getEffectiveLoadLimit(joint);
+        if (!Number.isFinite(limit)) {
+          continue;
+        }
+        var forceMagnitude = 0;
+        try {
+          var reaction = joint.getReactionForce(step.inv_dt);
+          forceMagnitude = reaction.length();
+        } catch (_a2) {
+          continue;
+        }
+        if (forceMagnitude > limit) {
+          joint._markBroken();
+          overloaded.push(joint);
+          this.publish("break-joint", joint);
+        }
+      }
+      var _loop_1 = function(joint2) {
+        this_1.queueUpdate(function(world) {
+          if (!joint2.m_destroyed) {
+            world.destroyJoint(joint2);
+          }
+        });
+      };
+      var this_1 = this;
+      for (var _i = 0, overloaded_1 = overloaded; _i < overloaded_1.length; _i++) {
+        var joint = overloaded_1[_i];
+        _loop_1(joint);
       }
     };
     World2.prototype.findNewContacts = function() {
@@ -6989,6 +7231,7 @@ var ChainShape = (
 );
 var math_max$1 = Math.max;
 var math_min$3 = Math.min;
+var math_abs$6 = Math.abs;
 var temp$1 = vec2(0, 0);
 var e$1 = vec2(0, 0);
 var e1$1 = vec2(0, 0);
@@ -7106,10 +7349,11 @@ var PolygonShape = (
           var r = Vec2.sub(ps[ie2], ps[hull[m]]);
           var v3 = Vec2.sub(ps[j], ps[hull[m]]);
           var c2 = Vec2.crossVec2Vec2(r, v3);
-          if (c2 < 0) {
+          var tolerance = EPSILON * r.length() * v3.length();
+          if (c2 < -tolerance) {
             ie2 = j;
           }
-          if (c2 === 0 && v3.lengthSquared() > r.lengthSquared()) {
+          if (math_abs$6(c2) <= tolerance && v3.lengthSquared() > r.lengthSquared()) {
             ie2 = j;
           }
         }
@@ -7442,17 +7686,7 @@ var DistanceJoint = (
       return _this;
     }
     DistanceJoint2.prototype._serialize = function() {
-      return {
-        type: this.m_type,
-        bodyA: this.m_bodyA,
-        bodyB: this.m_bodyB,
-        collideConnected: this.m_collideConnected,
-        frequencyHz: this.m_frequencyHz,
-        dampingRatio: this.m_dampingRatio,
-        localAnchorA: this.m_localAnchorA,
-        localAnchorB: this.m_localAnchorB,
-        length: this.m_length
-      };
+      return __assign({ type: this.m_type, bodyA: this.m_bodyA, bodyB: this.m_bodyB, collideConnected: this.m_collideConnected, frequencyHz: this.m_frequencyHz, dampingRatio: this.m_dampingRatio, localAnchorA: this.m_localAnchorA, localAnchorB: this.m_localAnchorB, length: this.m_length }, Number.isFinite(this.m_loadLimit) ? { loadLimit: this.m_loadLimit } : {});
     };
     DistanceJoint2._deserialize = function(data, world, restore) {
       data = __assign({}, data);
@@ -9883,15 +10117,7 @@ var RopeJoint = (
       return _this;
     }
     RopeJoint2.prototype._serialize = function() {
-      return {
-        type: this.m_type,
-        bodyA: this.m_bodyA,
-        bodyB: this.m_bodyB,
-        collideConnected: this.m_collideConnected,
-        localAnchorA: this.m_localAnchorA,
-        localAnchorB: this.m_localAnchorB,
-        maxLength: this.m_maxLength
-      };
+      return __assign({ type: this.m_type, bodyA: this.m_bodyA, bodyB: this.m_bodyB, collideConnected: this.m_collideConnected, localAnchorA: this.m_localAnchorA, localAnchorB: this.m_localAnchorB, maxLength: this.m_maxLength }, Number.isFinite(this.m_loadLimit) ? { loadLimit: this.m_loadLimit } : {});
     };
     RopeJoint2._deserialize = function(data, world, restore) {
       data = __assign({}, data);
@@ -11807,10 +12033,13 @@ const planck = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProper
   World,
   WorldManifold,
   clipSegmentToLine,
+  getEffectiveLoadLimit,
   getPointStates,
   internal,
   mixFriction,
   mixRestitution,
+  normalizeLoadLimit,
+  readLoadLimitDef,
   stats,
   testOverlap,
   testbed
@@ -11894,10 +12123,13 @@ export {
   WorldManifold,
   clipSegmentToLine,
   planck as default,
+  getEffectiveLoadLimit,
   getPointStates,
   internal,
   mixFriction,
   mixRestitution,
+  normalizeLoadLimit,
+  readLoadLimitDef,
   stats,
   testOverlap,
   testbed

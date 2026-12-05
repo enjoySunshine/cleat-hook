@@ -508,6 +508,19 @@ interface JointOpt {
      * should collide.
      */
     collideConnected?: boolean;
+    /**
+     * Load limit (限重) in Newtons: the maximum reaction force (tension /
+     * load) this joint may carry. After a step whose reaction force is
+     * strictly greater than the limit, the joint is marked broken and removed
+     * from the world; the next step is no longer constrained by it.
+     *
+     * Defaults to `Infinity`, i.e. the joint never breaks. The same rating may
+     * instead be carried by either attached body (for example a weight-limit
+     * sign mounted on a static hook); the smallest configured rating governs.
+     * Aliases accepted from scene data include `weightLimit`, `maxLoad`,
+     * `tensionLimit` and `breakForce`.
+     */
+    loadLimit?: number;
     /** Styling for dev-tools. */
     style?: Style;
 }
@@ -557,6 +570,40 @@ declare abstract class Joint {
     getNext(): Joint;
     getUserData(): unknown;
     setUserData(data: unknown): void;
+    /**
+     * Get the load limit (限重) in Newtons. `Infinity` means no limit is
+     * configured and the joint never breaks on overload.
+     */
+    getLoadLimit(): number;
+    /**
+     * Set the load limit (限重) in Newtons. Pass `Infinity` (or a negative /
+     * non-finite value) to disable overload release.
+     */
+    setLoadLimit(limit: number): void;
+    /**
+     * Property-style access to {@link Joint.getLoadLimit} /
+     * {@link Joint.setLoadLimit}.
+     */
+    get loadLimit(): number;
+    set loadLimit(value: number);
+    /** Alias for {@link Joint.loadLimit} (weight-limit wording). */
+    get weightLimit(): number;
+    set weightLimit(value: number);
+    /** Alias for {@link Joint.loadLimit}. */
+    get maxLoad(): number;
+    set maxLoad(value: number);
+    /** Alias for {@link Joint.loadLimit}. */
+    get tensionLimit(): number;
+    set tensionLimit(value: number);
+    /** Alias for {@link Joint.loadLimit}. */
+    get breakForce(): number;
+    set breakForce(value: number);
+    /**
+     * Whether this joint was released because the reaction force exceeded its
+     * effective load limit. The joint is removed from the world at the end of
+     * the step in which the overload was detected.
+     */
+    isBroken(): boolean;
     /**
      * Get collide connected. Note: modifying the collide connect flag won't work
      * correctly because the flag is only checked when fixture AABBs begin to
@@ -1563,6 +1610,15 @@ interface BodyDef {
      */
     active?: boolean;
     userData?: any;
+    /**
+     * Load limit (限重) in Newtons carried by this body — for example the
+     * rating printed on a weight-limit sign mounted on a static hook. A joint
+     * attached to this body is released when its reaction force exceeds the
+     * smallest finite load limit configured on the joint or either attached
+     * body. Defaults to `Infinity` (no limit). Scene data may also use the
+     * aliases `weightLimit`, `maxLoad`, `tensionLimit` or `breakForce`.
+     */
+    loadLimit?: number;
     /** Styling for dev-tools. */
     style?: Style;
 }
@@ -1602,6 +1658,27 @@ declare class Body {
     getNext(): Body | null;
     setUserData(data: any): void;
     getUserData(): unknown;
+    /**
+     * Get the load limit (限重) carried by this body in Newtons.
+     * `Infinity` means no rating is attached to the body.
+     */
+    getLoadLimit(): number;
+    /**
+     * Set the load limit (限重) carried by this body. Use `Infinity` to remove
+     * the rating. A joint attached to this body is released when its reaction
+     * force exceeds the smallest configured rating on the joint or its
+     * attached bodies.
+     */
+    setLoadLimit(limit: number): void;
+    /** Property-style access to {@link Body.getLoadLimit}. */
+    get loadLimit(): number;
+    set loadLimit(value: number);
+    /** Alias for {@link Body.loadLimit} (weight-limit wording). */
+    get weightLimit(): number;
+    set weightLimit(value: number);
+    /** Alias for {@link Body.loadLimit}. */
+    get maxLoad(): number;
+    set maxLoad(value: number);
     getFixtureList(): Fixture | null;
     getJointList(): JointEdge | null;
     /**
@@ -2230,6 +2307,12 @@ declare class World {
     on(name: "remove-body", listener: (body: Body) => void): World;
     /** Listener is called when a joint is removed implicitly or explicitly. */
     on(name: "remove-joint", listener: (joint: Joint) => void): World;
+    /**
+     * Called after a step in which a joint's reaction force exceeded its
+     * effective load limit (限重). The joint is marked broken and removed from
+     * the world immediately after the step; the `remove-joint` event follows.
+     */
+    on(name: "break-joint", listener: (joint: Joint) => void): World;
     /** Listener is called when a fixture is removed implicitly or explicitly. */
     on(name: "remove-fixture", listener: (fixture: Fixture) => void): World;
     /** Listener is called when a body is added. */
@@ -2244,6 +2327,7 @@ declare class World {
     off(name: "post-solve", listener: (contact: Contact, impulse: ContactImpulse) => void): World;
     off(name: "remove-body", listener: (body: Body) => void): World;
     off(name: "remove-joint", listener: (joint: Joint) => void): World;
+    off(name: "break-joint", listener: (joint: Joint) => void): World;
     off(name: "remove-fixture", listener: (fixture: Fixture) => void): World;
     off(name: "add-body", listener: (body: Body) => void): World;
     off(name: "add-joint", listener: (joint: Joint) => void): World;
@@ -2424,6 +2508,27 @@ declare class Mat33 {
     static mulVec2(a: Mat33, b: Vec2Value): Vec2;
     static add(a: Mat33, b: Mat33): Mat33;
 }
+
+/**
+ * Normalize a configured load limit to a non-negative finite number of
+ * Newtons. `undefined`, `null`, non-numbers, `NaN` and negative values mean
+ * "no limit" (`Number.POSITIVE_INFINITY`). A value of `0` is a valid limit
+ * that releases the joint as soon as any positive reaction force occurs.
+ */
+declare function normalizeLoadLimit(value: unknown): number;
+/**
+ * Read a load limit from a definition/scene object, checking the canonical
+ * `loadLimit` field and the accepted aliases (including a nested
+ * `userData`/`appData` bag).
+ */
+declare function readLoadLimitDef(def: unknown): number;
+/**
+ * Collect every rating that can govern a joint: the joint's own load limit
+ * and the limits carried by either attached body (including their
+ * userData/appData bags). The smallest finite rating wins; when nothing is
+ * configured the result is `Infinity` and the joint never breaks.
+ */
+declare function getEffectiveLoadLimit(joint: Joint): number;
 
 declare module "./planck" {
     /** @hidden @deprecated Use new keyword. */
@@ -4604,17 +4709,20 @@ type planck_WorldManifold = WorldManifold;
 declare const planck_WorldManifold: typeof WorldManifold;
 type planck_WorldRayCastCallback = WorldRayCastCallback;
 declare const planck_clipSegmentToLine: typeof clipSegmentToLine;
+declare const planck_getEffectiveLoadLimit: typeof getEffectiveLoadLimit;
 declare const planck_getPointStates: typeof getPointStates;
 declare const planck_internal: typeof internal;
 declare const planck_mixFriction: typeof mixFriction;
 declare const planck_mixRestitution: typeof mixRestitution;
+declare const planck_normalizeLoadLimit: typeof normalizeLoadLimit;
+declare const planck_readLoadLimitDef: typeof readLoadLimitDef;
 declare const planck_stats: typeof stats;
 declare const planck_testOverlap: typeof testOverlap;
 declare const planck_testbed: typeof testbed;
 declare namespace planck {
-  export { planck_AABB as AABB, planck_Body as Body, BoxShape as Box, planck_BoxShape as BoxShape, planck_BroadPhase as BroadPhase, ChainShape as Chain, planck_ChainShape as ChainShape, CircleShape as Circle, planck_CircleShape as CircleShape, planck_ClipVertex as ClipVertex, planck_CollideCircles as CollideCircles, planck_CollideEdgeCircle as CollideEdgeCircle, planck_CollideEdgePolygon as CollideEdgePolygon, planck_CollidePolygonCircle as CollidePolygonCircle, planck_CollidePolygons as CollidePolygons, planck_Contact as Contact, planck_ContactEdge as ContactEdge, planck_ContactFeatureType as ContactFeatureType, planck_ContactID as ContactID, planck_ContactImpulse as ContactImpulse, planck_DataDriver as DataDriver, planck_Distance as Distance, planck_DistanceInput as DistanceInput, planck_DistanceJoint as DistanceJoint, planck_DistanceOutput as DistanceOutput, planck_DistanceProxy as DistanceProxy, planck_DynamicTree as DynamicTree, EdgeShape as Edge, planck_EdgeShape as EdgeShape, planck_Fixture as Fixture, planck_FixtureProxy as FixtureProxy, planck_FrictionJoint as FrictionJoint, planck_GearJoint as GearJoint, planck_Joint as Joint, planck_JointEdge as JointEdge, planck_Manifold as Manifold, planck_ManifoldPoint as ManifoldPoint, planck_ManifoldType as ManifoldType, planck_Mat22 as Mat22, planck_Mat33 as Mat33, math as Math, planck_MotorJoint as MotorJoint, planck_MouseJoint as MouseJoint, planck_PointState as PointState, PolygonShape as Polygon, planck_PolygonShape as PolygonShape, planck_PrismaticJoint as PrismaticJoint, planck_PulleyJoint as PulleyJoint, planck_RevoluteJoint as RevoluteJoint, planck_RopeJoint as RopeJoint, planck_Rot as Rot, planck_Serializer as Serializer, planck_Settings as Settings, planck_Shape as Shape, planck_ShapeCast as ShapeCast, planck_ShapeCastInput as ShapeCastInput, planck_ShapeCastOutput as ShapeCastOutput, planck_SimplexCache as SimplexCache, planck_Solver as Solver, planck_Sweep as Sweep, planck_TOIInput as TOIInput, planck_TOIOutput as TOIOutput, planck_TOIOutputState as TOIOutputState, planck_Testbed as Testbed, planck_TimeOfImpact as TimeOfImpact, planck_TimeStep as TimeStep, planck_Transform as Transform, planck_TreeNode as TreeNode, planck_Vec2 as Vec2, planck_Vec3 as Vec3, planck_VelocityConstraintPoint as VelocityConstraintPoint, planck_WeldJoint as WeldJoint, planck_WheelJoint as WheelJoint, planck_World as World, planck_WorldManifold as WorldManifold, planck_clipSegmentToLine as clipSegmentToLine, planck_getPointStates as getPointStates, planck_internal as internal, planck_mixFriction as mixFriction, planck_mixRestitution as mixRestitution, planck_stats as stats, planck_testOverlap as testOverlap, planck_testbed as testbed };
+  export { planck_AABB as AABB, planck_Body as Body, BoxShape as Box, planck_BoxShape as BoxShape, planck_BroadPhase as BroadPhase, ChainShape as Chain, planck_ChainShape as ChainShape, CircleShape as Circle, planck_CircleShape as CircleShape, planck_ClipVertex as ClipVertex, planck_CollideCircles as CollideCircles, planck_CollideEdgeCircle as CollideEdgeCircle, planck_CollideEdgePolygon as CollideEdgePolygon, planck_CollidePolygonCircle as CollidePolygonCircle, planck_CollidePolygons as CollidePolygons, planck_Contact as Contact, planck_ContactEdge as ContactEdge, planck_ContactFeatureType as ContactFeatureType, planck_ContactID as ContactID, planck_ContactImpulse as ContactImpulse, planck_DataDriver as DataDriver, planck_Distance as Distance, planck_DistanceInput as DistanceInput, planck_DistanceJoint as DistanceJoint, planck_DistanceOutput as DistanceOutput, planck_DistanceProxy as DistanceProxy, planck_DynamicTree as DynamicTree, EdgeShape as Edge, planck_EdgeShape as EdgeShape, planck_Fixture as Fixture, planck_FixtureProxy as FixtureProxy, planck_FrictionJoint as FrictionJoint, planck_GearJoint as GearJoint, planck_Joint as Joint, planck_JointEdge as JointEdge, planck_Manifold as Manifold, planck_ManifoldPoint as ManifoldPoint, planck_ManifoldType as ManifoldType, planck_Mat22 as Mat22, planck_Mat33 as Mat33, math as Math, planck_MotorJoint as MotorJoint, planck_MouseJoint as MouseJoint, planck_PointState as PointState, PolygonShape as Polygon, planck_PolygonShape as PolygonShape, planck_PrismaticJoint as PrismaticJoint, planck_PulleyJoint as PulleyJoint, planck_RevoluteJoint as RevoluteJoint, planck_RopeJoint as RopeJoint, planck_Rot as Rot, planck_Serializer as Serializer, planck_Settings as Settings, planck_Shape as Shape, planck_ShapeCast as ShapeCast, planck_ShapeCastInput as ShapeCastInput, planck_ShapeCastOutput as ShapeCastOutput, planck_SimplexCache as SimplexCache, planck_Solver as Solver, planck_Sweep as Sweep, planck_TOIInput as TOIInput, planck_TOIOutput as TOIOutput, planck_TOIOutputState as TOIOutputState, planck_Testbed as Testbed, planck_TimeOfImpact as TimeOfImpact, planck_TimeStep as TimeStep, planck_Transform as Transform, planck_TreeNode as TreeNode, planck_Vec2 as Vec2, planck_Vec3 as Vec3, planck_VelocityConstraintPoint as VelocityConstraintPoint, planck_WeldJoint as WeldJoint, planck_WheelJoint as WheelJoint, planck_World as World, planck_WorldManifold as WorldManifold, planck_clipSegmentToLine as clipSegmentToLine, planck_getEffectiveLoadLimit as getEffectiveLoadLimit, planck_getPointStates as getPointStates, planck_internal as internal, planck_mixFriction as mixFriction, planck_mixRestitution as mixRestitution, planck_normalizeLoadLimit as normalizeLoadLimit, planck_readLoadLimitDef as readLoadLimitDef, planck_stats as stats, planck_testOverlap as testOverlap, planck_testbed as testbed };
   export type { planck_AABBValue as AABBValue, planck_ActiveKeys as ActiveKeys, planck_BodyDef as BodyDef, planck_BodyType as BodyType, planck_ClassName as ClassName, planck_DataDriverListener as DataDriverListener, planck_DataType as DataType, planck_DistanceJointDef as DistanceJointDef, planck_DistanceJointOpt as DistanceJointOpt, planck_DynamicTreeQueryCallback as DynamicTreeQueryCallback, planck_EvaluateFunction as EvaluateFunction, planck_FixtureDef as FixtureDef, planck_FixtureOpt as FixtureOpt, planck_FrictionJointDef as FrictionJointDef, planck_FrictionJointOpt as FrictionJointOpt, planck_GearJointDef as GearJointDef, planck_GearJointOpt as GearJointOpt, planck_JointDef as JointDef, planck_JointOpt as JointOpt, planck_KEY as KEY, planck_MassData as MassData, planck_MotorJointDef as MotorJointDef, planck_MotorJointOpt as MotorJointOpt, planck_MouseJointDef as MouseJointDef, planck_MouseJointOpt as MouseJointOpt, planck_ObjectType as ObjectType, planck_PrismaticJointDef as PrismaticJointDef, planck_PrismaticJointOpt as PrismaticJointOpt, planck_PulleyJointDef as PulleyJointDef, planck_PulleyJointOpt as PulleyJointOpt, planck_RayCastCallback as RayCastCallback, planck_RayCastInput as RayCastInput, planck_RayCastOutput as RayCastOutput, planck_RevoluteJointDef as RevoluteJointDef, planck_RevoluteJointOpt as RevoluteJointOpt, planck_RopeJointDef as RopeJointDef, planck_RopeJointOpt as RopeJointOpt, planck_RotValue as RotValue, planck_SerializedType as SerializedType, planck_SerializerOptions as SerializerOptions, planck_ShapeType as ShapeType, planck_Style as Style, planck_TestbedCallback as TestbedCallback, planck_TestbedFactoryOptions as TestbedFactoryOptions, planck_TestbedInterface as TestbedInterface, planck_TestbedMountOptions as TestbedMountOptions, planck_TransformValue as TransformValue, planck_Vec2Value as Vec2Value, planck_Vec3Value as Vec3Value, planck_WeldJointDef as WeldJointDef, planck_WeldJointOpt as WeldJointOpt, planck_WheelJointDef as WheelJointDef, planck_WheelJointOpt as WheelJointOpt, planck_WorldAABBQueryCallback as WorldAABBQueryCallback, planck_WorldDef as WorldDef, planck_WorldRayCastCallback as WorldRayCastCallback };
 }
 
-export { AABB, Body, BoxShape as Box, BoxShape, BroadPhase, ChainShape as Chain, ChainShape, CircleShape as Circle, CircleShape, ClipVertex, CollideCircles, CollideEdgeCircle, CollideEdgePolygon, CollidePolygonCircle, CollidePolygons, Contact, ContactEdge, ContactFeatureType, ContactID, ContactImpulse, DataDriver, Distance, DistanceInput, DistanceJoint, DistanceOutput, DistanceProxy, DynamicTree, EdgeShape as Edge, EdgeShape, Fixture, FixtureProxy, FrictionJoint, GearJoint, Joint, JointEdge, Manifold, ManifoldPoint, ManifoldType, Mat22, Mat33, math as Math, MotorJoint, MouseJoint, PointState, PolygonShape as Polygon, PolygonShape, PrismaticJoint, PulleyJoint, RevoluteJoint, RopeJoint, Rot, Serializer, Settings, Shape, ShapeCast, ShapeCastInput, ShapeCastOutput, SimplexCache, Solver, Sweep, TOIInput, TOIOutput, TOIOutputState, Testbed, TimeOfImpact, TimeStep, Transform, TreeNode, Vec2, Vec3, VelocityConstraintPoint, WeldJoint, WheelJoint, World, WorldManifold, clipSegmentToLine, planck as default, getPointStates, internal, mixFriction, mixRestitution, stats, testOverlap, testbed };
+export { AABB, Body, BoxShape as Box, BoxShape, BroadPhase, ChainShape as Chain, ChainShape, CircleShape as Circle, CircleShape, ClipVertex, CollideCircles, CollideEdgeCircle, CollideEdgePolygon, CollidePolygonCircle, CollidePolygons, Contact, ContactEdge, ContactFeatureType, ContactID, ContactImpulse, DataDriver, Distance, DistanceInput, DistanceJoint, DistanceOutput, DistanceProxy, DynamicTree, EdgeShape as Edge, EdgeShape, Fixture, FixtureProxy, FrictionJoint, GearJoint, Joint, JointEdge, Manifold, ManifoldPoint, ManifoldType, Mat22, Mat33, math as Math, MotorJoint, MouseJoint, PointState, PolygonShape as Polygon, PolygonShape, PrismaticJoint, PulleyJoint, RevoluteJoint, RopeJoint, Rot, Serializer, Settings, Shape, ShapeCast, ShapeCastInput, ShapeCastOutput, SimplexCache, Solver, Sweep, TOIInput, TOIOutput, TOIOutputState, Testbed, TimeOfImpact, TimeStep, Transform, TreeNode, Vec2, Vec3, VelocityConstraintPoint, WeldJoint, WheelJoint, World, WorldManifold, clipSegmentToLine, planck as default, getEffectiveLoadLimit, getPointStates, internal, mixFriction, mixRestitution, normalizeLoadLimit, readLoadLimitDef, stats, testOverlap, testbed };
 export type { AABBValue, ActiveKeys, BodyDef, BodyType, ClassName, DataDriverListener, DataType, DistanceJointDef, DistanceJointOpt, DynamicTreeQueryCallback, EvaluateFunction, FixtureDef, FixtureOpt, FrictionJointDef, FrictionJointOpt, GearJointDef, GearJointOpt, JointDef, JointOpt, KEY, MassData, MotorJointDef, MotorJointOpt, MouseJointDef, MouseJointOpt, ObjectType, PrismaticJointDef, PrismaticJointOpt, PulleyJointDef, PulleyJointOpt, RayCastCallback, RayCastInput, RayCastOutput, RevoluteJointDef, RevoluteJointOpt, RopeJointDef, RopeJointOpt, RotValue, SerializedType, SerializerOptions, ShapeType, Style, TestbedCallback, TestbedFactoryOptions, TestbedInterface, TestbedMountOptions, TransformValue, Vec2Value, Vec3Value, WeldJointDef, WeldJointOpt, WheelJointDef, WheelJointOpt, WorldAABBQueryCallback, WorldDef, WorldRayCastCallback };

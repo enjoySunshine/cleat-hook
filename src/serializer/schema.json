@@ -49,6 +49,7 @@
         "angle": { "type": "number" },
         "linearVelocity": { "$ref": "#Vec2" },
         "angularVelocity": { "type": "number" },
+        "loadLimit": { "type": "number" },
         "fixtures": {
           "type": "array",
           "items": { "$ref": "#Ref" }
@@ -101,18 +102,25 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "type": { "type": "string", "enum": [
-          "distance-joint",
-          "friction-joint",
-          "motor-joint",
-          "prismatic-joint",
-          "revolute-joint",
-          "weld-joint",
-          "wheel-joint"
-        ] },
+        "type": {
+          "type": "string",
+          "enum": [
+            "distance-joint",
+            "friction-joint",
+            "gear-joint",
+            "motor-joint",
+            "mouse-joint",
+            "prismatic-joint",
+            "revolute-joint",
+            "rope-joint",
+            "weld-joint",
+            "wheel-joint"
+          ]
+        },
         "bodyA": { "$ref": "#Ref" },
         "bodyB": { "$ref": "#Ref" },
         "collideConnected": { "type": "boolean" },
+        "loadLimit": { "type": "number" },
         "localAnchorA": { "$ref": "#Vec2" },
         "localAnchorB": { "$ref": "#Vec2" },
         "localAxis": { "$ref": "#Vec2" },
